@@ -1,21 +1,26 @@
 [package]
-name = "xmip-template-rust"
+name = "xmip-core-report-expiring"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/xmip-io/xmip-template-rust"
-description = "Starter template for a Rust Xmip module repository."
-publish.workspace = true
+repository = "https://github.com/xmip-io/xmip-core-report-expiring"
+description = "The Expiring certificates and secrets Report: each certificate a node presents with its standing, and each secret its configuration names, for which Xmip records no end. A Report of xmip-core-report."
 
-[lib]
-path = "src/lib.rs"
-
-# Another estate crate is taken from the root's [workspace.dependencies], by
-# path, under the key the root holds for it, with what is this crate's own
-# beside it (TEMPLATE_SETUP.md, *Depending on another Xmip module*):
-#
-#     xmip-context = { workspace = true }
 [dependencies]
+# The opening every Report answers through: the Probe seam, the
+# Installation it reads, each certificate the runtime read, and the one
+# shape it answers (ADR-0072, amendment 2026-12-09).
+report = { workspace = true }
+# The node's configuration: the secrets it names.
+configure = { workspace = true }
+xcore = { workspace = true }
+# A certificate's standing, the capability's one reading of it (ADR-0034):
+# its words are this Report's states.
+provision = { workspace = true }
+# A moment in RFC 3339, the civil calendar written once for the estate.
+codec = { workspace = true }
+# What it answers, as the header's JSON, in memory only (ADR-0031 clause 2).
+serde_json = "1"
 
 [lints]
 workspace = true

@@ -1,49 +1,41 @@
-# Xmip repository template — Rust
+# xmip-core-report-expiring
 
-This repository is the starter snapshot for a Rust Xmip module repository. It is
-not an Xmip runtime capability.
+The Expiring certificates and secrets Report: each certificate a node
+presents with its standing, and each secret its configuration names. A
+Report of [xmip-core-report](https://github.com/xmip-io/xmip-core-report),
+a module of its own as every Report is (ADR-0072, amendment 2026-12-09),
+one of Xmip's own, which xmip-core-operate carries into the runtime's list
+(`operate::reports`).
 
-For a .NET 11 surface — the PowerShell module, the desktop graphical user
-interface (GUI) in .NET Multi-platform App UI (MAUI) or the Blazor web GUI
-— use
-[xmip-template-dotnet](https://github.com/xmip-io/xmip-template-dotnet)
-instead. Architecture decision record ADR-0014: those surfaces are .NET 11
-over the C application binary interface (ABI); the command line is Rust, on
-the runtime's traits (amendments 2026-10-12 and 2026-11-17).
+## What it reads
 
-A repository generated from this template has independent history. Later
-template changes do not rewrite generated repositories, but for one file:
-`.github/workflows/verify.yml`, which `Sync-XmipEstate -Workflow` writes from
-here into every module, and `test/Workflow.Test.ps1` in the estate holds the
-same.
+A Report of data that already exists, which the runtime reads itself
+(ADR-0072, amendment 2026-12-09; ADR-0034; `src/lib.rs`). A row per
+certificate the node presents — `[operate]`'s, `[provision.receive]`'s and
+`[storage]`'s, the ones its health says the standing of at
+`<node>/certificate/<use>` — read by the runtime where its configuration
+names it, relative to the node's folder: a node's own file's, or, for a
+cluster's file, the node's folder beside it where there is one, and handed
+in as `report::HeldCertificate`. Its state is the capability's word,
+`provision::renewal::Standing`: *expired*, *renewal due* from two thirds
+of its life, or *current*; one that does not read is *unread*, with why
+and the setting that names it. Then a row per secret the configuration
+names — a Location's `secret`, a Party's `send` identity's,
+`[storage.database]`'s `password` — by its name and never its value, *no
+end recorded*: Xmip records no end for a secret, and its action says to
+record it with whoever issued it and set it again with `xmip secret <name>
+--set`. The tally is in that order, what needs doing first. A certificate
+due or expired carries the action that renews it: `xmip certificate`, a
+request made for the node, signed by the cluster's authority and imported
+where the configuration names it.
 
-## Before implementation
+## Opening it
 
-Follow [TEMPLATE_SETUP.md](TEMPLATE_SETUP.md), and item 3 first. The new
-repository must be classified and declared in the authoritative Xmip
-architecture manifest before its responsibility or dependencies are treated as
-accepted architecture.
+`xmip report 'Expiring certificates and secrets' --configuration <path>
+[--node <node>]` and `Get-XmipReport -Name 'Expiring certificates and
+secrets' -Configuration <path>` open it, and so does the Reports view.
 
-## Building
+## Tests
 
-A module builds only inside the Xmip estate. Mounted there, it is a member of
-the estate's one Cargo workspace and takes its version, edition, license,
-publish setting and lints from the estate's root `Cargo.toml`, and its
-toolchain from the root's `rust-toolchain.toml` (ADR-0016, amendment
-2026-11-27); it writes its own only where it differs.
-
-## Shared governance
-
-Repository-specific licensing remains explicit in [LICENSE](LICENSE).
-Contribution, security, support, issue and pull-request defaults are inherited
-from [xmip-io/.github](https://github.com/xmip-io/.github) when they are
-not overridden locally.
-
-## Verification
-
-The included workflow is manual-only and calls the versioned shared workflow at
-`xmip-io/.github@v1`. It does not run on pushes, pull requests or a
-schedule.
-
-The ordered stages are formatting, semantic analysis, linting, compilation and
-linking, and test execution. Packaging and publishing are not configured.
+`src/tests.rs`, over the one installation a test composes
+(`report::fixture::Composed`).
