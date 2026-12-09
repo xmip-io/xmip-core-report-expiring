@@ -22,5 +22,9 @@ codec = { workspace = true }
 # What it answers, as the header's JSON, in memory only (ADR-0031 clause 2).
 serde_json = "1"
 
+[dev-dependencies]
+# The installation every test composes (`report::fixture`).
+report = { workspace = true, features = ["test-support"] }
+
 [lints]
 workspace = true
