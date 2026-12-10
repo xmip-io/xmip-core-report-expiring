@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 
 use codec::civil::CivilTime;
-use configure::XmipConfigurationDocument;
+use configure::{Bound, XmipConfigurationDocument};
 use provision::renewal::Standing;
 use serde_json::Value;
 use xcore::settings::Applies;
@@ -90,18 +90,18 @@ impl Probe for ExpiringReport {
     ) -> Result<Value, String> {
         let document = installation.configuration();
         let node = &document.service.node_name;
-        let mut lines: Vec<Line> = installation
-            .certificates()
-            .iter()
-            .map(|held| certificate(node, held))
-            .collect();
+        let certificates = installation.certificates();
+        let bound = bound(document)?;
+        let named = secrets(document, &bound);
+        let mut lines: Vec<Line<'_>> = Vec::with_capacity(certificates.len() + named.len());
+        lines.extend(certificates.iter().map(|held| certificate(node, held)));
         lines.extend(
-            secrets(document)?
+            named
                 .into_iter()
                 .map(|(name, behind)| secret(node, name, behind)),
         );
         Sheet {
-            title: format!("The certificates and secrets node {node} holds"),
+            title: format!("The certificates and secrets node {node} holds").into(),
             row: ROW,
             detail: DETAIL,
             states: &STATES,
@@ -111,10 +111,11 @@ impl Probe for ExpiringReport {
     }
 }
 
-/// A certificate's row: named for what it is presented for.
-fn certificate(node: &str, held: &HeldCertificate) -> Line {
+/// A certificate's row: named for what it is presented for, borrowing
+/// where it is named and read from `held`.
+fn certificate<'h>(node: &str, held: &'h HeldCertificate) -> Line<'h> {
     let name = format!("{} certificate", held.presented_for);
-    let named = Behind::setting(held.setting.clone(), held.path.clone());
+    let named = Behind::setting(held.setting.as_str(), held.path.as_str());
     match &held.read {
         Ok(read) => {
             let standing = read.standing;
@@ -140,38 +141,39 @@ fn certificate(node: &str, held: &HeldCertificate) -> Line {
                 Vec::new()
             };
             Line {
-                name,
-                detail: ends,
+                name: name.into(),
+                detail: ends.into(),
                 state: standing.word(),
-                says,
+                says: says.into(),
                 behind: vec![named],
                 actions,
             }
         }
         Err(unread) => Line {
-            name,
-            detail: "not read".to_string(),
+            name: name.into(),
+            detail: "not read".into(),
             state: UNREAD,
             says: format!(
                 "The certificate node {node} presents for {} is named by {} and did not \
                  read: {unread}.",
                 held.presented_for, held.setting
-            ),
+            )
+            .into(),
             behind: vec![named],
-            actions: vec![Action::Configure {
-                setting: held.setting.clone(),
-                says: format!(
+            actions: vec![Action::configure(
+                held.setting.as_str(),
+                format!(
                     "Put the certificate where {} names it, {}, or name where it is.",
                     held.setting, held.path
                 ),
-            }],
+            )],
         },
     }
 }
 
 /// What renews `held`, on `node`: the cluster's authority, by `xmip
 /// certificate` (ADR-0034).
-fn renew(node: &str, held: &HeldCertificate) -> Action {
+fn renew(node: &str, held: &HeldCertificate) -> Action<'static> {
     Action::outside(format!(
         "Renew it from the cluster's authority with xmip certificate: a request made for \
          node {node}, signed by the authority and imported where {} names it, {} \
@@ -180,19 +182,20 @@ fn renew(node: &str, held: &HeldCertificate) -> Action {
     ))
 }
 
-/// A secret's row.
-fn secret(node: &str, name: String, behind: Vec<Behind>) -> Line {
+/// A secret's row, borrowing its name and where it is named.
+fn secret<'d>(node: &str, name: &'d str, behind: Vec<Behind<'d>>) -> Line<'d> {
     Line {
         says: format!(
             "Node {node} presents the secret {name}, by its name and never its value. Xmip \
              records no end for a secret: whoever issued it says when it ends."
-        ),
+        )
+        .into(),
         actions: vec![Action::outside(format!(
             "Record with whoever issued the secret {name} when it ends, and set it again \
              before then with xmip secret {name} --set."
         ))],
-        name,
-        detail: NO_END.to_string(),
+        name: name.into(),
+        detail: NO_END.into(),
         state: NO_END,
         behind,
     }
@@ -200,17 +203,23 @@ fn secret(node: &str, name: String, behind: Vec<Behind>) -> Line {
 
 /// Every secret the node `document` configures names, once each by its
 /// name, in the order first named, with where each is named: each Receive
-/// and Send Location's own and bound, then each Party's `send` identity,
-/// then `[storage.database]`'s password.
-fn secrets(document: &XmipConfigurationDocument) -> Result<Vec<(String, Vec<Behind>)>, String> {
-    let bound = bound(document)?;
-    let mut order: Vec<String> = Vec::new();
-    let mut named: BTreeMap<String, Vec<Behind>> = BTreeMap::new();
-    let mut name = |secret: &str, behind: Behind| {
-        if !named.contains_key(secret) {
-            order.push(secret.to_string());
-        }
-        named.entry(secret.to_string()).or_default().push(behind);
+/// and Send Location's own and those `bound` puts on it, then each Party's
+/// `send` identity, then `[storage.database]`'s password. Each is borrowed
+/// from `document` or `bound`.
+fn secrets<'d>(
+    document: &'d XmipConfigurationDocument,
+    bound: &'d Bound,
+) -> Vec<(&'d str, Vec<Behind<'d>>)> {
+    let mut order: Vec<&'d str> = Vec::new();
+    let mut named: BTreeMap<&'d str, Vec<Behind<'d>>> = BTreeMap::new();
+    let mut name = |secret: &'d str, behind: Behind<'d>| {
+        named
+            .entry(secret)
+            .or_insert_with(|| {
+                order.push(secret);
+                Vec::new()
+            })
+            .push(behind);
     };
     let receives = document
         .receive_locations
@@ -224,7 +233,7 @@ fn secrets(document: &XmipConfigurationDocument) -> Result<Vec<(String, Vec<Behi
         .map(|location| (Applies::Send, location));
     for (side, location) in receives.chain(sends) {
         if let Some(secret) = &location.secret {
-            name(secret, Behind::location(side, location.name.clone()));
+            name(secret, Behind::location(side, &location.name));
         }
     }
     for party in &document.parties {
@@ -232,7 +241,10 @@ fn secrets(document: &XmipConfigurationDocument) -> Result<Vec<(String, Vec<Behi
             if let Some(secret) = &identity.secret {
                 name(
                     secret,
-                    Behind::setting(format!("parties.{}.identities", party.name), secret.clone()),
+                    Behind::setting(
+                        format!("parties.{}.identities", party.name),
+                        secret.as_str(),
+                    ),
                 );
             }
         }
@@ -240,16 +252,13 @@ fn secrets(document: &XmipConfigurationDocument) -> Result<Vec<(String, Vec<Behi
     if let Some(database) = &document.storage.database {
         name(
             &database.password,
-            Behind::setting("storage.database.password", database.password.clone()),
+            Behind::setting("storage.database.password", database.password.as_str()),
         );
     }
-    Ok(order
+    order
         .into_iter()
-        .map(|secret| {
-            let behind = named.remove(&secret).unwrap_or_default();
-            (secret, behind)
-        })
-        .collect())
+        .map(|secret| (secret, named.remove(secret).unwrap_or_default()))
+        .collect()
 }
 
 /// `unix` seconds as RFC 3339 writes them, in UTC to the second.
